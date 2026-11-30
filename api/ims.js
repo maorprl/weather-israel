@@ -26,6 +26,32 @@ function parseForecast(raw){
 function israelTime(){const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Jerusalem',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date());const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute+':'+p.second}
 function distance(a,b,c,d){const rad=Math.PI/180;const x=Math.sin((c-a)*rad/2)**2+Math.cos(a*rad)*Math.cos(c*rad)*Math.sin((d-b)*rad/2)**2;return 6371*2*Math.asin(Math.sqrt(Math.min(1,x)))}
 
+
+function parseHourlyObservations(raw){
+ if(/<!DOCTYPE|<!ENTITY/i.test(raw))throw Error('Unsupported XML declaration');
+ const obs=raw.match(/<Observations(?:\s[^>]*)?>([\s\S]*?)<\/Observations>/)?.[1];
+ if(!obs)throw Error('Missing Observations');
+ const stations=[];
+ for(const m of obs.matchAll(/<Station(?:\s[^>]*)?>([\s\S]*?)<\/Station>/g)){
+  const x=m[1],id=field(x,'StationNumber'),name=field(x,'StationName'),latitude=number(x,'StationLatitude'),longitude=number(x,'StationLongitude');
+  if(!id||!name||latitude===null||longitude===null||Math.abs(latitude)>90||Math.abs(longitude)>180)continue;
+  // Support only a timestamp explicitly contained in this station's observation block.
+  // Do not guess the time association if the live schema differs.
+  const times=[...x.matchAll(/<DateTime>([^<]+)<\/DateTime>/g)];
+  for(let i=0;i<times.length;i++){
+   const t=times[i][1].trim(),part=x.slice(times[i].index+times[i][0].length,times[i+1]?.index??x.length);
+   if(!/^\d{4}-\d{2}-\d{2} \d{2}:00(?::00)?$/.test(t))continue;
+   const time=t.replace(' ','T')+(t.length===16?':00':'')+'Z',ms=Date.parse(time);
+   if(!Number.isFinite(ms)||Date.now()-ms>3*3600000||ms>Date.now()+300000)continue;
+   const p={};for(const a of part.matchAll(/<Parameter(?:\s[^>]*)?>([\s\S]*?)<\/Parameter>/g)){const k=field(a[1],'ParameterShortName'),v=number(a[1],'ParameterValue');if(k&&v!==null)p[k]=v;}
+   const temperature=p.TT>=-600&&p.TT<=600?p.TT/10:null;
+   if(temperature===null)continue;
+   stations.push({id,name,latitude,longitude,time,temperature,humidity:p.RH>=0&&p.RH<=100?p.RH:null,windKmh:p.FF>=0&&p.FF<=1000?p.FF/10*3.6:null,rainHour:p.R01>=0&&p.R01<=3000?p.R01/10:null,rainTrace:p.R01===-1});
+  }
+ }
+ return stations;
+}
+
 async function probe(key){
  const url=root+feeds[key], checkedAt=new Date().toISOString();
  try{
@@ -38,7 +64,8 @@ async function probe(key){
   const tag=match?.[1];
   const xml=!!tag&&!/^(html|head|body)$/i.test(tag)&&!/^<!doctype/i.test(raw)&&new RegExp('</'+tag.replace(/[.*+?^$${}()|[\]\\]/g,'\\$&')+'>\\s*$','i').test(raw);
   let parsed=null; if(xml&&key==='forecast'&&tag==='LocationForecasts'){try{parsed=parseForecast(raw)}catch{}}
-  return {parsed,key,url,checkedAt,status:xml?'candidate_xml':'unexpected_format',httpStatus:r.status,bytes:size,rootTag:xml?tag:null,schemaSample:xml?raw.slice(0,12000):null,lastModified:r.headers.get('last-modified'),contentType:r.headers.get('content-type'),note:'Schema and data freshness not yet verified'};
+  let stationRows=null;if(xml&&key==='observations'){try{stationRows=parseHourlyObservations(raw)}catch{}}
+  return {stationRows,parsed,key,url,checkedAt,status:xml?'candidate_xml':'unexpected_format',httpStatus:r.status,bytes:size,rootTag:xml?tag:null,schemaSample:xml?raw.slice(0,12000):null,lastModified:r.headers.get('last-modified'),contentType:r.headers.get('content-type'),note:'Schema and data freshness not yet verified'};
  }catch{return {key,url,checkedAt,status:'unavailable',note:'Network, redirect, size or timeout error'};}
 }
 export default async function handler(req,res){
@@ -49,12 +76,20 @@ export default async function handler(req,res){
  if(hit&&Date.now()-hit.time<600000)result=hit.result;
  else {if(!pending.has(key))pending.set(key,probe(key).then(result=>{cache.set(key,{result,time:Date.now()});return result;}).finally(()=>pending.delete(key)));result=await pending.get(key);}
  res.setHeader('Cache-Control','public, max-age=0, s-maxage=600');
- const {schemaSample,parsed,...metadata}=result;
+ const {schemaSample,parsed,stationRows,...metadata}=result;
  if(req.query.view==='data'){
   res.setHeader('Cache-Control','no-store');
-  if(key!=='forecast'||!parsed)return res.status(503).json({error:'Forecast schema unavailable'});
+  if(key!=='forecast'&&key!=='observations')return res.status(400).json({error:'Unsupported data feed'});
   const lat=Number(req.query.lat),lon=Number(req.query.lon);
   if(typeof req.query.lat!=='string'||typeof req.query.lon!=='string'||!req.query.lat.trim()||!req.query.lon.trim()||!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)return res.status(400).json({error:'Valid lat and lon required'});
+  if(key==='observations'){
+   if(!stationRows?.length)return res.status(503).json({error:'Observation schema or fresh station rows unavailable'});
+   const latest=new Map();for(const s of stationRows){if(Date.now()-Date.parse(s.time)>3*3600000)continue;const old=latest.get(s.id);if(!old||s.time>old.time)latest.set(s.id,s);}
+   const nearest=[...latest.values()].map(x=>({x,km:distance(lat,lon,x.latitude,x.longitude)})).sort((a,b)=>a.km-b.km)[0];
+   if(!nearest||nearest.km>25)return res.status(404).json({error:'No recent station observation within 25 km'});
+   return res.status(200).json({source:'Israel Meteorological Service',mode:'experimental',verified:false,station:nearest.x,distanceKm:Math.round(nearest.km*10)/10,stationCount:latest.size,timeZone:'UTC'});
+  }
+  if(!parsed)return res.status(503).json({error:'Forecast schema unavailable'});
   const age=Date.now()-Date.parse(metadata.lastModified||'');
   if(!Number.isFinite(age)||age>24*3600000||age< -300000)return res.status(503).json({error:'File freshness unavailable or stale'});
   const nearest=parsed.locations.map(x=>({x,km:distance(lat,lon,x.latitude,x.longitude)})).sort((a,b)=>a.km-b.km)[0];
