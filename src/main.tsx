@@ -33,13 +33,13 @@ function StationObservation({city,refresh,data}:{city:City;refresh:number;data:F
 }
 
 const radarLayers=[{id:'radar',label:'מכ״ם Windy'},{id:'ims',label:'מכ״ם שמ״ט'}];
-const forecastLayers=[{id:'ims-models',label:'COSMO / ICON-IL'},{id:'rain',label:'משקעים חזויים'},{id:'wind',label:'רוח'},{id:'temp',label:'טמפרטורה'},{id:'clouds',label:'עננות'},{id:'pressure',label:'לחץ אוויר'},{id:'satellite',label:'לוויין'}];
+const forecastLayers=[{id:'rain',label:'משקעים חזויים'},{id:'wind',label:'רוח'},{id:'temp',label:'טמפרטורה'},{id:'clouds',label:'עננות'},{id:'pressure',label:'לחץ אוויר'},{id:'satellite',label:'לוויין'}];
 function EmbeddedMap({city,kind}:{city:City;kind:'radar'|'forecast'}){
  const layers=kind==='radar'?radarLayers:forecastLayers;
  const [layer,setLayer]=useStored<string>('map-'+kind+'-v1',layers[0].id);
  const selected=layers.find(l=>l.id===layer)??layers[0];
  const params=new URLSearchParams({type:'map',location:'coordinates',zoom:'9',lat:city.latitude.toFixed(2),lon:city.longitude.toFixed(2),overlay:selected.id,product:selected.id==='radar'?'radar':selected.id==='satellite'?'satellite':'ecmwf',level:'surface',metricTemp:'°C',metricWind:'km/h',metricRain:'mm',message:'true'});
- const url=selected.id==='ims-models'?'https://ims.gov.il/he/ModelMapPannelIframe':selected.id==='ims'?'https://ims.gov.il/he/RadarSatellite':'https://embed.windy.com/embed.html?'+params;
+ const url=selected.id==='ims'?'https://ims.gov.il/he/RadarSatellite':'https://embed.windy.com/embed.html?'+params;
  return <><div className="map-switch" role="group" aria-label={kind==='radar'?'מקור מכ״ם':'בחירת מפה'}>{layers.map(l=><button key={l.id} type="button" aria-pressed={selected.id===l.id} onClick={()=>setLayer(l.id)}>{l.label}</button>)}</div><iframe key={url} className="weather-embed" src={url} title={selected.label} loading="lazy" allowFullScreen referrerPolicy="strict-origin-when-cross-origin"/><p><a href={url} target="_blank" rel="noreferrer">פתיחה בחלון נפרד ↗</a></p><small>{selected.id.startsWith('ims')?'מקור: השמ״ט. אם ההטמעה חסומה, השתמשו בקישור הישיר.':'מקור: Windy.com.'} {kind==='radar'?'מפה ריקה אינה הוכחה שאין גשם.':''}</small></>
 }
 function Radar({city}:{city:City}){return <Section id="radar" title="מכ״ם גשם"><EmbeddedMap city={city} kind="radar"/></Section>}
@@ -91,6 +91,6 @@ return <main><header><div><span className="eyebrow">WEATHER IL</span><h1>מזג 
 <ForecastMaps city={city}/>
 <ForecastComparison comparison={comparison} data={data}/>
 <section className="panel" id="warnings"><h2>אזהרות רשמיות</h2><a href="https://ims.gov.il/he/IMSwarnings" target="_blank" rel="noreferrer" style={{display:"inline-block",fontWeight:600,padding:"8px 0"}}>לצפייה באזהרות באתר השמ״ט ↗</a></section>
-<details id="install-help"><summary>הוראות התקנה</summary><p>ב־Chrome או Edge פתחו את תפריט הדפדפן ובחרו התקנת אפליקציה או הוספה למסך הבית, אם האפשרות זמינה.</p><small>נדרש חיבור לאינטרנט לקבלת מזג אוויר עדכני.</small></details><footer>מקורות תחזיות: שמ״ט ו־ <a href="https://open-meteo.com/">Open-Meteo</a> · גרסה 0.22 · אב טיפוס</footer></main>}
+<details id="install-help"><summary>הוראות התקנה</summary><p>ב־Chrome או Edge פתחו את תפריט הדפדפן ובחרו התקנת אפליקציה או הוספה למסך הבית, אם האפשרות זמינה.</p><small>נדרש חיבור לאינטרנט לקבלת מזג אוויר עדכני.</small></details><footer>מקורות תחזיות: שמ״ט ו־ <a href="https://open-meteo.com/">Open-Meteo</a> · גרסה 0.23 · אב טיפוס</footer></main>}
 createRoot(document.getElementById('root')!).render(<App/>);
 if('serviceWorker' in navigator&&location.protocol==='https:')window.addEventListener('load',()=>{navigator.serviceWorker.register('/sw.js').catch(()=>{})});
