@@ -1,0 +1,20 @@
+{
+  "id": "/",
+  "name": "מזג אוויר ישראל",
+  "short_name": "מזג אוויר",
+  "lang": "he",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b1424",
+  "theme_color": "#102337",
+  "icons": [
+    {
+      "src": "/weather-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
