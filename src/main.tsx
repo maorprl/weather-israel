@@ -7,7 +7,7 @@ function useStored<T>(key:string,initial:T){const [v,set]=useState<T>(()=>read(k
 const same=(a:City,b:City)=>a.name===b.name&&a.latitude===b.latitude&&a.longitude===b.longitude;
 function Tile({label,value}:{label:string;value:string}){return <div className="tile"><small>{label}</small><strong>{value}</strong></div>}
 function Section({id,title,children}:{id:string;title:string;children:React.ReactNode}){
- const [open,setOpen]=useStored('section-open-v5-'+id,['now','hourly','daily'].includes(id));
+ const [open,setOpen]=useStored((id==='radar'?'section-open-v6-':'section-open-v5-')+id,['now','hourly','daily','radar'].includes(id));
  useEffect(()=>{const reveal=()=>{if(location.hash==='#'+id)setOpen(true)};window.addEventListener('hashchange',reveal);return()=>window.removeEventListener('hashchange',reveal)},[id,setOpen]);
  return <section className="panel collapsible" id={id}><h2 className="section-heading"><button type="button" aria-expanded={open} aria-controls={id+'-content'} onClick={()=>setOpen(v=>!v)}><span>{title}</span><span aria-hidden="true">{open?'−':'+'}</span></button></h2><div id={id+'-content'} hidden={!open}>{children}</div></section>
 }
@@ -83,6 +83,6 @@ return <main><header><div><span className="eyebrow">WEATHER IL</span><h1>מזג 
 <DailyForecast data={data} ims={ims}/>
 <Radar city={city}/>
 <Section id="models" title="השוואת תחזיות ומודלים"><ForecastMaps city={city}/><ImsForecast current={ims} open={data}/><h3>השוואת מודלים — גשם מחר</h3><small>כמות משקעים חזויה, לא הסתברות</small>{comparison?comparison.map(m=><div key={m.name} className="model"><div className="row"><span>{m.name}</span><strong>{fmt(m.value,' מ״מ')}</strong></div>{m.value!==null&&<div className="bar" style={{width:(100*m.value/Math.max(1,...comparison.map(x=>x.value??0)))+'%'}}/>}</div>):<p>טוען…</p>}</Section><Section id="air" title="איכות אוויר ואבק">{quality?<div className="tiles">{[['מדד אירופי','european_aqi'],['PM10','pm10'],['PM2.5','pm2_5'],['אבק','dust']].map(([label,key],i)=><Tile key={key} label={label} value={fmt(quality[key],i?' µg/m³':'')}/>)}</div>:<p>{airError?'הנתונים אינם זמינים':'טוען…'}</p>}<small>מקור: Open-Meteo. נתוני מודל, לא מדידת תחנה.</small></Section>
-<details id="install-help"><summary>הוראות התקנה</summary><p>ב־Chrome או Edge פתחו את תפריט הדפדפן ובחרו התקנת אפליקציה או הוספה למסך הבית, אם האפשרות זמינה.</p><small>נדרש חיבור לאינטרנט לקבלת מזג אוויר עדכני.</small></details><footer><p><a href="https://ims.gov.il/he/IMSwarnings" target="_blank" rel="noreferrer">אזהרות רשמיות — השמ״ט ↗</a></p>מקורות תחזיות: שמ״ט ו־ <a href="https://open-meteo.com/">Open-Meteo</a> · גרסה 0.18 · אב טיפוס</footer></main>}
+<details id="install-help"><summary>הוראות התקנה</summary><p>ב־Chrome או Edge פתחו את תפריט הדפדפן ובחרו התקנת אפליקציה או הוספה למסך הבית, אם האפשרות זמינה.</p><small>נדרש חיבור לאינטרנט לקבלת מזג אוויר עדכני.</small></details><footer><p><a href="https://ims.gov.il/he/IMSwarnings" target="_blank" rel="noreferrer">אזהרות רשמיות — השמ״ט ↗</a></p>מקורות תחזיות: שמ״ט ו־ <a href="https://open-meteo.com/">Open-Meteo</a> · גרסה 0.19 · אב טיפוס</footer></main>}
 createRoot(document.getElementById('root')!).render(<App/>);
 if('serviceWorker' in navigator&&location.protocol==='https:')window.addEventListener('load',()=>{navigator.serviceWorker.register('/sw.js').catch(()=>{})});
