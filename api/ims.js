@@ -32,22 +32,18 @@ function parseHourlyObservations(raw){
  const obs=raw.match(/<Observations(?:\s[^>]*)?>([\s\S]*?)<\/Observations>/)?.[1];
  if(!obs)throw Error('Missing Observations');
  const stations=[];
- for(const m of obs.matchAll(/<Station(?:\s[^>]*)?>([\s\S]*?)<\/Station>/g)){
-  const x=m[1],id=field(x,'StationNumber'),name=field(x,'StationName'),latitude=number(x,'StationLatitude'),longitude=number(x,'StationLongitude');
-  if(!id||!name||latitude===null||longitude===null||Math.abs(latitude)>90||Math.abs(longitude)>180)continue;
-  // Support only a timestamp explicitly contained in this station's observation block.
-  // Do not guess the time association if the live schema differs.
-  const times=[...x.matchAll(/<DateTime>([^<]+)<\/DateTime>/g)];
-  for(let i=0;i<times.length;i++){
-   const t=times[i][1].trim(),part=x.slice(times[i].index+times[i][0].length,times[i+1]?.index??x.length);
-   if(!/^\d{4}-\d{2}-\d{2} \d{2}:00(?::00)?$/.test(t))continue;
-   const time=t.replace(' ','T')+(t.length===16?':00':'')+'Z',ms=Date.parse(time);
-   if(!Number.isFinite(ms)||Date.now()-ms>3*3600000||ms>Date.now()+300000)continue;
-   const p={};for(const a of part.matchAll(/<Parameter(?:\s[^>]*)?>([\s\S]*?)<\/Parameter>/g)){const k=field(a[1],'ParameterShortName'),v=number(a[1],'ParameterValue');if(k&&v!==null)p[k]=v;}
-   const temperature=p.TT>=-600&&p.TT<=600?p.TT/10:null;
-   if(temperature===null)continue;
-   stations.push({id,name,latitude,longitude,time,temperature,humidity:p.RH>=0&&p.RH<=100?p.RH:null,windKmh:p.FF>=0&&p.FF<=1000?p.FF/10*3.6:null,rainHour:p.R01>=0&&p.R01<=3000?p.R01/10:null,rainTrace:p.R01===-1});
-  }
+ for(const m of obs.matchAll(/<Observation(?:\s[^>]*)?>([\s\S]*?)<\/Observation>/g)){
+  const x=m[1],station=x.match(/<Station(?:\s[^>]*)?>([\s\S]*?)<\/Station>/)?.[1];
+  if(!station)continue;
+  const id=field(station,'StationNumber'),name=field(station,'StationName'),latitude=number(station,'StationLatitude'),longitude=number(station,'StationLongitude'),t=field(x,'DateTime');
+  if(!id||!name||latitude===null||longitude===null||Math.abs(latitude)>90||Math.abs(longitude)>180||!t||!/^\d{4}-\d{2}-\d{2} \d{2}:00(?::00)?$/.test(t))continue;
+  const time=t.replace(' ','T')+(t.length===16?':00':'')+'Z',ms=Date.parse(time);
+  if(!Number.isFinite(ms)||Date.now()-ms>3*3600000||ms>Date.now()+300000)continue;
+  const p=Object.create(null);
+  for(const a of x.matchAll(/<Parameter(?:\s[^>]*)?>([\s\S]*?)<\/Parameter>/g)){const k=field(a[1],'ParameterShortName'),v=number(a[1],'ParameterValue');if(k&&v!==null)p[k]=v;}
+  const temperature=p.TT>=-600&&p.TT<=600?p.TT/10:null;
+  if(temperature===null)continue;
+  stations.push({id,name,latitude,longitude,time,temperature,humidity:p.RH>=0&&p.RH<=100?p.RH:null,windKmh:p.FF>=0&&p.FF<=1000?p.FF/10*3.6:null,rainHour:p.R01>=0&&p.R01<=3000?p.R01/10:null,dewPoint:p.TD>=-800&&p.TD<=600?p.TD/10:null,pressureHpa:p.PO>=5000&&p.PO<=11000?p.PO/10:null,visibilityKm:p.VV>=0&&p.VV<=100000?p.VV/1000:null});
  }
  return stations;
 }
