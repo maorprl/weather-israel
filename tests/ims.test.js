@@ -1,0 +1,13 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {parseForecast,parseHourlyObservations,distance} from '../api/ims.js';
+const now=Date.parse('2026-11-30T20:50:00Z');
+const parameter=(key,value)=>'<Parameter><ParameterShortName>'+key+'</ParameterShortName><ParameterValue>'+value+'</ParameterValue></Parameter>';
+const observation=(time,params)=>'<Observation><DateTime>'+time+'</DateTime><Station><StationNumber>645</StationNumber><StationName>Bet Dagan</StationName><StationLatitude>32.0073</StationLatitude><StationLongitude>34.8138</StationLongitude></Station>'+Object.entries(params).map(([k,v])=>parameter(k,v)).join('')+'</Observation>';
+const wrap=x=>'<SurfaceHourlyObservations><Observations>'+x+'</Observations></SurfaceHourlyObservations>';
+test('station units and UTC time',()=>{const [s]=parseHourlyObservations(wrap(observation('2026-11-30 20:00',{TT:187,RH:65,FF:23,R01:0,TD:120,PO:10069})),now);assert.equal(s.temperature,18.7);assert.equal(s.time,'2026-11-30T20:00:00Z');assert.equal(s.humidity,65);assert.ok(Math.abs(s.windKmh-8.28)<1e-9);assert.equal(s.rainHour,0);assert.equal(s.pressureHpa,1006.9);assert.equal(s.visibilityKm,null)});
+test('stale and future observations excluded',()=>{assert.equal(parseHourlyObservations(wrap(observation('2026-11-30 08:00',{TT:187})+observation('2026-12-01 00:00',{TT:187})),now).length,0)});
+test('missing and invalid parameters never become zero',()=>{const [s]=parseHourlyObservations(wrap(observation('2026-11-30 20:00',{TT:187,RH:999,R01:-999,FF:-999})),now);assert.equal(s.humidity,null);assert.equal(s.rainHour,null);assert.equal(s.windKmh,null);assert.equal(parseHourlyObservations(wrap(observation('2026-11-30 20:00',{})),now).length,0)});
+test('forecast schema',()=>{const xml='<LocationForecasts><IssueDateTime>test</IssueDateTime><Location><LocationId>10</LocationId><LocationNameEng>Holon</LocationNameEng><DisplayLat>32.0171</DisplayLat><DisplayLon>34.7688</DisplayLon><Forecast><ForecastTime>2026-12-01 02:00:00</ForecastTime><Temperature>16.2</Temperature><Rain>0</Rain></Forecast></Location></LocationForecasts>';const p=parseForecast(xml);assert.equal(p.locations[0].forecasts[0].temperature,16.2);assert.equal(p.locations[0].forecasts[0].humidity,null);assert.equal(p.locations[0].forecasts[0].rain,0)});
+test('malformed schema and unsafe declarations rejected',()=>{assert.throws(()=>parseForecast('<html>error</html>'));assert.throws(()=>parseHourlyObservations('<!DOCTYPE x><Observations></Observations>',now));assert.throws(()=>parseHourlyObservations('<html/>',now))});
+test('distance near Holon',()=>{assert.ok(Math.abs(distance(32.0158,34.7874,32.0073,34.8138)-2.7)<0.15);assert.equal(distance(32,34,32,34),0)});
