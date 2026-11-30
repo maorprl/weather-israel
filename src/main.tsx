@@ -7,7 +7,7 @@ function useStored<T>(key:string,initial:T){const [v,set]=useState<T>(()=>read(k
 const same=(a:City,b:City)=>a.name===b.name&&a.latitude===b.latitude&&a.longitude===b.longitude;
 function Tile({label,value}:{label:string;value:string}){return <div className="tile"><small>{label}</small><strong>{value}</strong></div>}
 function Section({id,title,children}:{id:string;title:string;children:React.ReactNode}){
- const [open,setOpen]=useStored('section-open-'+id,true);
+ const [open,setOpen]=useStored('section-open-v2-'+id,['warnings','now','model-now'].includes(id));
  useEffect(()=>{const reveal=()=>{if(location.hash==='#'+id)setOpen(true)};window.addEventListener('hashchange',reveal);return()=>window.removeEventListener('hashchange',reveal)},[id,setOpen]);
  return <section className="panel collapsible" id={id}><h2 className="section-heading"><button type="button" aria-expanded={open} aria-controls={id+'-content'} onClick={()=>setOpen(v=>!v)}><span>{title}</span><span aria-hidden="true">{open?'−':'+'}</span></button></h2><div id={id+'-content'} hidden={!open}>{children}</div></section>
 }
