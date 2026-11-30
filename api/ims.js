@@ -5,7 +5,7 @@ const cache=new Map(),pending=new Map();
 
 const field=(xml,name)=>xml.match(new RegExp('<'+name+'\\s*>([^<]*)</'+name+'>'))?.[1]?.trim()??null;
 const number=(xml,name)=>{const v=field(xml,name);return v!==null&&v!==''&&Number.isFinite(Number(v))?Number(v):null};
-function parseForecast(raw){
+export function parseForecast(raw){
  if(/<!DOCTYPE|<!ENTITY/i.test(raw))throw Error('Unsupported XML declaration');
  const issue=field(raw,'IssueDateTime');
  const locations=[];
@@ -24,10 +24,10 @@ function parseForecast(raw){
  return {issue,locations};
 }
 function israelTime(){const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Jerusalem',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date());const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute+':'+p.second}
-function distance(a,b,c,d){const rad=Math.PI/180;const x=Math.sin((c-a)*rad/2)**2+Math.cos(a*rad)*Math.cos(c*rad)*Math.sin((d-b)*rad/2)**2;return 6371*2*Math.asin(Math.sqrt(Math.min(1,x)))}
+export function distance(a,b,c,d){const rad=Math.PI/180;const x=Math.sin((c-a)*rad/2)**2+Math.cos(a*rad)*Math.cos(c*rad)*Math.sin((d-b)*rad/2)**2;return 6371*2*Math.asin(Math.sqrt(Math.min(1,x)))}
 
 
-function parseHourlyObservations(raw){
+export function parseHourlyObservations(raw,now=Date.now()){
  if(/<!DOCTYPE|<!ENTITY/i.test(raw))throw Error('Unsupported XML declaration');
  const obs=raw.match(/<Observations(?:\s[^>]*)?>([\s\S]*?)<\/Observations>/)?.[1];
  if(!obs)throw Error('Missing Observations');
@@ -38,7 +38,7 @@ function parseHourlyObservations(raw){
   const id=field(station,'StationNumber'),name=field(station,'StationName'),latitude=number(station,'StationLatitude'),longitude=number(station,'StationLongitude'),t=field(x,'DateTime');
   if(!id||!name||latitude===null||longitude===null||Math.abs(latitude)>90||Math.abs(longitude)>180||!t||!/^\d{4}-\d{2}-\d{2} \d{2}:00(?::00)?$/.test(t))continue;
   const time=t.replace(' ','T')+(t.length===16?':00':'')+'Z',ms=Date.parse(time);
-  if(!Number.isFinite(ms)||Date.now()-ms>3*3600000||ms>Date.now()+300000)continue;
+  if(!Number.isFinite(ms)||now-ms>3*3600000||ms>now+300000)continue;
   const p=Object.create(null);
   for(const a of x.matchAll(/<Parameter(?:\s[^>]*)?>([\s\S]*?)<\/Parameter>/g)){const k=field(a[1],'ParameterShortName'),v=number(a[1],'ParameterValue');if(k&&v!==null)p[k]=v;}
   const temperature=p.TT>=-600&&p.TT<=600?p.TT/10:null;
@@ -60,7 +60,7 @@ async function probe(key){
   const tag=match?.[1];
   const xml=!!tag&&!/^(html|head|body)$/i.test(tag)&&!/^<!doctype/i.test(raw)&&new RegExp('</'+tag.replace(/[.*+?^$${}()|[\]\\]/g,'\\$&')+'>\\s*$','i').test(raw);
   let parsed=null; if(xml&&key==='forecast'&&tag==='LocationForecasts'){try{parsed=parseForecast(raw)}catch{}}
-  let stationRows=null;if(xml&&key==='observations'){try{stationRows=parseHourlyObservations(raw)}catch{}}
+  let stationRows=null;if(xml&&key==='observations'&&tag==='SurfaceHourlyObservations'){try{stationRows=parseHourlyObservations(raw)}catch{}}
   return {stationRows,parsed,key,url,checkedAt,status:xml?'candidate_xml':'unexpected_format',httpStatus:r.status,bytes:size,rootTag:xml?tag:null,schemaSample:xml?raw.slice(0,12000):null,lastModified:r.headers.get('last-modified'),contentType:r.headers.get('content-type'),note:'Schema and data freshness not yet verified'};
  }catch{return {key,url,checkedAt,status:'unavailable',note:'Network, redirect, size or timeout error'};}
 }
@@ -69,7 +69,7 @@ export default async function handler(req,res){
  const key=req.query.feed;
  if(typeof key!=='string'||!Object.hasOwn(feeds,key))return res.status(400).json({error:'Unknown feed',feeds:Object.keys(feeds)});
  const hit=cache.get(key);let result;
- if(hit&&Date.now()-hit.time<600000)result=hit.result;
+ if(hit&&Date.now()-hit.time<(hit.result.status==='candidate_xml'?600000:30000))result=hit.result;
  else {if(!pending.has(key))pending.set(key,probe(key).then(result=>{cache.set(key,{result,time:Date.now()});return result;}).finally(()=>pending.delete(key)));result=await pending.get(key);}
  res.setHeader('Cache-Control','public, max-age=0, s-maxage=600');
  const {schemaSample,parsed,stationRows,...metadata}=result;
