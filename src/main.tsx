@@ -30,11 +30,11 @@ function StationObservation({city,refresh}:{city:City;refresh:number}){
 
 const mapLayers=[{id:'ims',label:'מכ״ם שמ״ט'},{id:'radar',label:'מכ״ם Windy'},{id:'rain',label:'משקעים חזויים'},{id:'wind',label:'רוח'},{id:'temp',label:'טמפרטורה'},{id:'clouds',label:'עננות'},{id:'satellite',label:'לוויין'},{id:'pressure',label:'לחץ אוויר'}] as const;
 function Radar({city}:{city:City}){
- const [layer,setLayer]=useStored<string>('mapLayer','ims');
- const [active,setActive]=useState(false);
+ const [layer,setLayer]=useStored<string>('mapLayer-v2','radar');
+ const [active,setActive]=useState(true);
  const selected=mapLayers.find(l=>l.id===layer)??mapLayers[0];
  const official='https://ims.gov.il/he/RadarSatellite';
- const params=new URLSearchParams({type:'map',location:'coordinates',zoom:'7',lat:city.latitude.toFixed(2),lon:city.longitude.toFixed(2),overlay:selected.id,product:selected.id==='radar'?'radar':selected.id==='satellite'?'satellite':'ecmwf',level:'surface',metricTemp:'°C',metricWind:'km/h',metricRain:'mm',message:'true'});
+ const params=new URLSearchParams({type:'map',location:'coordinates',zoom:'9',lat:city.latitude.toFixed(2),lon:city.longitude.toFixed(2),overlay:selected.id,product:selected.id==='radar'?'radar':selected.id==='satellite'?'satellite':'ecmwf',level:'surface',metricTemp:'°C',metricWind:'km/h',metricRain:'mm',message:'true'});
  const url=selected.id==='ims'?official:'https://embed.windy.com/embed.html?'+params;
  return <section className="panel" id="radar"><h2>מפות מזג אוויר</h2><p><small>בחירת שכבה מחליפה את המפה המוטמעת. מפות חיזוי אינן מדידות בפועל.</small></p><div className="map-switch" role="group" aria-label="בחירת שכבה">{mapLayers.map(l=><button key={l.id} aria-pressed={selected.id===l.id} onClick={()=>{setLayer(l.id);setActive(true)}}>{l.label}</button>)}</div>{active?<iframe key={url} className="weather-embed" src={url} title={selected.label} loading="lazy" allowFullScreen referrerPolicy="strict-origin-when-cross-origin"/>:<button onClick={()=>setActive(true)}>הצגת מפה</button>}<div className="quick-actions"><a href={url} target="_blank" rel="noreferrer">פתיחת המפה בחלון נפרד ↗</a>{active&&<button onClick={()=>setActive(false)}>סגירת מפה</button>}</div><small>{selected.id==='ims'?'מקור: השירות המטאורולוגי הישראלי. אם ההטמעה חסומה, השתמשו בקישור הישיר.':'מקור: Windy.com · נתוני הספק · מרכז המפה לפי היישוב הנבחר.'} אין להסיק ממפה ריקה שאין גשם.</small></section>
 }
