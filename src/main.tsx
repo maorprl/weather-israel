@@ -1,6 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {cities,forecast,search,compare,air,fmt,weather,type City,type Forecast} from './weather';
+import {cities,forecast,search,compare,air,fmt,weather,type City,type Forecast,type ModelForecast} from './weather';
 import './style.css';
 function read<T>(key:string,initial:T):T{try{return JSON.parse(localStorage.getItem(key)||'null')??initial}catch{return initial}}
 function useStored<T>(key:string,initial:T){const [v,set]=useState<T>(()=>read(key,initial));useEffect(()=>{try{localStorage.setItem(key,JSON.stringify(v))}catch{}},[v,key]);return [v,set] as const}
@@ -22,10 +22,6 @@ function useImsForecast(city:City,refresh:number){
  return state?.key===key?state:null;
 }
 type ImsState=ReturnType<typeof useImsForecast>;
-function ImsForecast({current,open}:{current:ImsState;open:Forecast|null}){const d=current?.data;
- return <><h3>השוואת טמפרטורות — שמ״ט מול Open-Meteo</h3><small>מקור רשמי · שילוב ניסיוני · מרווחים של שש שעות</small>{!current?<p role="status">טוען תחזית שמ״ט…</p>:current.error?<p role="status">תחזית השמ״ט אינה זמינה כרגע. תחזית Open-Meteo מוצגת בנפרד.</p>:d&&<><p>מיקום התחזית: <bdi>{d.location.name}</bdi> · מרחק {fmt(d.distanceKm,' ק״מ')}</p><small>מועד הפקה לפי המקור: <bdi>{d.issue}</bdi></small><div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",minWidth:680}}><thead><tr>{["מועד","שמ״ט","Open-Meteo","פער שמ״ט פחות מודל","מורגשת","לחות","מזג אוויר","UV"].map(x=><th key={x} style={{textAlign:"right",padding:8}}>{x}</th>)}</tr></thead><tbody>{d.forecasts.map((f,i)=>{const idx=open?.hourly.time.indexOf(f.time.slice(0,16))??-1;return <tr key={f.time+"-"+i} style={{borderBottom:"1px solid var(--border)"}}>{[f.time.slice(8,10)+"."+f.time.slice(5,7)+" · "+f.time.slice(11,16),fmt(f.temperature,"°"),fmt(idx>=0?open?.hourly.temperature_2m[idx]:null,"°"),fmt(idx>=0&&f.temperature!=null&&open?.hourly.temperature_2m[idx]!=null?f.temperature-open.hourly.temperature_2m[idx]!:null,"°"),fmt(f.feelsLike,"°"),fmt(f.humidity,"%"),f.weatherCode==null?"—":imsCodes[f.weatherCode]??("קוד "+f.weatherCode),fmt(f.uvIndex)].map((v,j)=><td key={j} style={{padding:8}}>{v}</td>)}</tr>})}</tbody></table></div><small>השוואה לפי מועדים זהים בהנחת שעון ישראל; נקודות החיזוי עשויות להיות שונות. רוח ומשקעים יתווספו לאחר אימות יחידות וחלון צבירה.</small></>}<p><a href="https://ims.gov.il/he" target="_blank" rel="noreferrer">תחזיות ואזהרות רשמיות באתר השמ״ט</a></p></>
-}
-
 type StationData={station:{name:string;time:string;temperature:number|null;humidity:number|null;windKmh:number|null;rainHour:number|null;dewPoint:number|null;pressureHpa:number|null;visibilityKm:number|null};distanceKm:number};
 function StationObservation({city,refresh,data}:{city:City;refresh:number;data:Forecast|null}){
  const key=city.latitude+','+city.longitude+','+refresh;
@@ -46,8 +42,16 @@ function EmbeddedMap({city,kind}:{city:City;kind:'radar'|'forecast'}){
  const url=selected.id==='ims-models'?'https://ims.gov.il/he/ModelMapPannelIframe':selected.id==='ims'?'https://ims.gov.il/he/RadarSatellite':'https://embed.windy.com/embed.html?'+params;
  return <><div className="map-switch" role="group" aria-label={kind==='radar'?'מקור מכ״ם':'בחירת מפה'}>{layers.map(l=><button key={l.id} type="button" aria-pressed={selected.id===l.id} onClick={()=>setLayer(l.id)}>{l.label}</button>)}</div><iframe key={url} className="weather-embed" src={url} title={selected.label} loading="lazy" allowFullScreen referrerPolicy="strict-origin-when-cross-origin"/><p><a href={url} target="_blank" rel="noreferrer">פתיחה בחלון נפרד ↗</a></p><small>{selected.id.startsWith('ims')?'מקור: השמ״ט. אם ההטמעה חסומה, השתמשו בקישור הישיר.':'מקור: Windy.com.'} {kind==='radar'?'מפה ריקה אינה הוכחה שאין גשם.':''}</small></>
 }
-function Radar({city}:{city:City}){return <Section id="radar" title="מכ״ם גשם ומפות מזג אוויר"><EmbeddedMap city={city} kind="radar"/><ForecastMaps city={city}/></Section>}
-function ForecastMaps({city}:{city:City}){const [open,setOpen]=useState(false);return <details onToggle={e=>setOpen(e.currentTarget.open)}><summary>מפות חיזוי ומפות לוויין</summary>{open&&<EmbeddedMap city={city} kind="forecast"/>}</details>}
+function Radar({city}:{city:City}){return <Section id="radar" title="מכ״ם גשם"><EmbeddedMap city={city} kind="radar"/></Section>}
+function ForecastMaps({city}:{city:City}){return <Section id="maps" title="מפות מזג אוויר"><EmbeddedMap city={city} kind="forecast"/></Section>}
+function ForecastComparison({comparison,data}:{comparison:ModelForecast[]|null;data:Forecast|null}){
+ const [metric,setMetric]=useState<'rain'|'temp'|'wind'>('rain');
+ const [day,setDay]=useState(1);
+ const date=data?.daily.time[day]??comparison?.find(m=>m.days.length>day)?.days[day]?.date;
+ const entries=(comparison??[]).map(m=>({name:m.name,values:m.days.find(d=>d.date===date)}));
+ const metricOptions=[['rain','משקעים'],['temp','טמפרטורה'],['wind','רוח']] as const;
+ return <Section id="models" title="השוואת תחזיות"><div className="map-switch" role="group" aria-label="מדד להשוואה">{metricOptions.map(([id,label])=><button key={id} type="button" aria-pressed={metric===id} onClick={()=>setMetric(id)}>{label}</button>)}</div><div className="map-switch" role="group" aria-label="יום להשוואה">{['היום','מחר','מחרתיים'].map((label,i)=><button key={i} type="button" aria-pressed={day===i} onClick={()=>setDay(i)}>{label}</button>)}</div><small>{date?new Date(date+'T12:00:00').toLocaleDateString('he-IL',{weekday:'long',day:'numeric',month:'numeric'}):''} · {metric==='rain'?'סך משקעים ביממה':metric==='temp'?'מינימום / מקסימום יומי':'מהירות רוח מרבית ביממה'}</small>{!comparison?<p role="status">טוען תחזיות…</p>:<table style={{width:'100%',textAlign:'right',borderCollapse:'collapse',marginTop:12}}><thead><tr><th>מודל</th><th>{metric==='rain'?'משקעים (מ״מ)':metric==='temp'?'מינ׳ / מקס׳ (°C)':'רוח (קמ״ש)'}</th></tr></thead><tbody>{entries.map(({name,values:v})=><tr key={name} style={{borderBottom:'1px solid var(--border)'}}><td style={{padding:'10px 0'}}>{name}</td><td>{metric==='temp'?fmt(v?.min,'°')+' / '+fmt(v?.max,'°'):fmt(metric==='rain'?v?.rain:v?.wind,metric==='rain'?' מ״מ':' קמ״ש')}</td></tr>)}</tbody></table>}<small>מקור: Open-Meteo · תחזיות לאותו יישוב ויום קלנדרי.</small></Section>
+}
 function windDirection(n:number|null|undefined){return n==null||!Number.isFinite(n)?'—':['צפון','צפון־מזרח','מזרח','דרום־מזרח','דרום','דרום־מערב','מערב','צפון־מערב'][Math.round((((n%360)+360)%360)/45)%8]}
 function LocalMetrics({data}:{data:Forecast|null}){const cur=data?.current,h=data?.hourly,d=data?.daily;const i=cur&&h?h.time.indexOf(cur.time.slice(0,13)+':00'):-1;const j=cur&&d?d.time.indexOf(cur.time.slice(0,10)):-1;return <><Tile label="UV" value={fmt(i>=0?h?.uv_index?.[i]:null)}/><Tile label="זריחה" value={j>=0?d?.sunrise?.[j]?.slice(11,16)||'—':'—'}/><Tile label="שקיעה" value={j>=0?d?.sunset?.[j]?.slice(11,16)||'—':'—'}/></>}
 function TemperatureChart({data,start}:{data:Forecast|null;start:number}){
@@ -72,7 +76,7 @@ const [nowSource,setNowSource]=useState('open');
 const [installEvent,setInstallEvent]=useState<(Event & {prompt:()=>Promise<void>;userChoice:Promise<{outcome:string}>})|null>(null);
 useEffect(()=>{const handler=(e:Event)=>{e.preventDefault();setInstallEvent(e as Event & {prompt:()=>Promise<void>;userChoice:Promise<{outcome:string}>})};window.addEventListener('beforeinstallprompt',handler);const installed=()=>setInstallEvent(null);window.addEventListener('appinstalled',installed);return()=>{window.removeEventListener('beforeinstallprompt',handler);window.removeEventListener('appinstalled',installed)}},[]);
 const [city,setCity]=useStored<City>('city',cities[0]),[fav,setFav]=useStored<City[]>('fav',[]),[light,setLight]=useStored('light',false);
-const [q,setQ]=useState(''),[remote,setRemote]=useState<City[]>([]),[data,setData]=useState<Forecast|null>(null),[error,setError]=useState(''),[refresh,setRefresh]=useState(0),[comparison,setComparison]=useState<{name:string;value:number|null}[]|null>(null),[quality,setQuality]=useState<Record<string,number|null>|null>(null),[airError,setAirError]=useState(false);
+const [q,setQ]=useState(''),[remote,setRemote]=useState<City[]>([]),[data,setData]=useState<Forecast|null>(null),[error,setError]=useState(''),[refresh,setRefresh]=useState(0),[comparison,setComparison]=useState<ModelForecast[]|null>(null),[quality,setQuality]=useState<Record<string,number|null>|null>(null),[airError,setAirError]=useState(false);
 const ims=useImsForecast(city,refresh);
 useEffect(()=>{document.documentElement.dataset.theme=light?'light':'dark'},[light]);
 useEffect(()=>{const a=new AbortController();setData(null);setError('');forecast(city,a.signal).then(v=>{if(!a.signal.aborted)setData(v)}).catch(()=>{if(!a.signal.aborted)setError('לא ניתן לטעון תחזית. נסו לרענן.')});return()=>a.abort()},[city,refresh]);
@@ -84,8 +88,9 @@ return <main><header><div><span className="eyebrow">WEATHER IL</span><h1>מזג 
 <Section id="hourly" title="24 השעות הקרובות"><TemperatureChart data={data} start={start}/><div className="hours">{h?.time.slice(start,start+24).map((t,j)=>{const i=start+j;return <div className="hour" key={t}><small>{t.slice(11)}</small><div className="symbol">{weather(h.weather_code[i])[0]}</div><strong>{fmt(h.temperature_2m[i],'°')}</strong><small>☂ {fmt(h.precipitation_probability[i],'%')}</small><small>{fmt(h.precipitation[i],' מ״מ')}</small></div>})}</div>{!h&&<small>אין נתונים להצגה</small>}</Section>
 <DailyForecast data={data} ims={ims}/>
 <Radar city={city}/>
-<Section id="models" title="השוואת תחזיות ומודלים"><ImsForecast current={ims} open={data}/><h3>השוואת מודלים — גשם מחר</h3><small>כמות משקעים חזויה, לא הסתברות</small>{comparison?comparison.map(m=><div key={m.name} className="model"><div className="row"><span>{m.name}</span><strong>{fmt(m.value,' מ״מ')}</strong></div>{m.value!==null&&<div className="bar" style={{width:(100*m.value/Math.max(1,...comparison.map(x=>x.value??0)))+'%'}}/>}</div>):<p>טוען…</p>}</Section>
+<ForecastMaps city={city}/>
+<ForecastComparison comparison={comparison} data={data}/>
 <section className="panel" id="warnings"><h2>אזהרות רשמיות</h2><a href="https://ims.gov.il/he/IMSwarnings" target="_blank" rel="noreferrer" style={{display:"inline-block",fontWeight:600,padding:"8px 0"}}>לצפייה באזהרות באתר השמ״ט ↗</a></section>
-<details id="install-help"><summary>הוראות התקנה</summary><p>ב־Chrome או Edge פתחו את תפריט הדפדפן ובחרו התקנת אפליקציה או הוספה למסך הבית, אם האפשרות זמינה.</p><small>נדרש חיבור לאינטרנט לקבלת מזג אוויר עדכני.</small></details><footer>מקורות תחזיות: שמ״ט ו־ <a href="https://open-meteo.com/">Open-Meteo</a> · גרסה 0.21 · אב טיפוס</footer></main>}
+<details id="install-help"><summary>הוראות התקנה</summary><p>ב־Chrome או Edge פתחו את תפריט הדפדפן ובחרו התקנת אפליקציה או הוספה למסך הבית, אם האפשרות זמינה.</p><small>נדרש חיבור לאינטרנט לקבלת מזג אוויר עדכני.</small></details><footer>מקורות תחזיות: שמ״ט ו־ <a href="https://open-meteo.com/">Open-Meteo</a> · גרסה 0.22 · אב טיפוס</footer></main>}
 createRoot(document.getElementById('root')!).render(<App/>);
 if('serviceWorker' in navigator&&location.protocol==='https:')window.addEventListener('load',()=>{navigator.serviceWorker.register('/sw.js').catch(()=>{})});
