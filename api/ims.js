@@ -13,7 +13,7 @@ async function probe(key){
   const match=raw.replace(/^<\?xml[^?]*\?>\s*/i,'').match(/^<([\w:.-]+)(?:\s|>)/);
   const tag=match?.[1];
   const xml=!!tag&&!/^(html|head|body)$/i.test(tag)&&!/^<!doctype/i.test(raw)&&new RegExp('</'+tag.replace(/[.*+?^$${}()|[\]\\]/g,'\\$&')+'>\\s*$','i').test(raw);
-  return {key,url,checkedAt,status:xml?'candidate_xml':'unexpected_format',httpStatus:r.status,bytes:size,rootTag:xml?tag:null,lastModified:r.headers.get('last-modified'),contentType:r.headers.get('content-type'),note:'Schema and data freshness not yet verified'};
+  return {key,url,checkedAt,status:xml?'candidate_xml':'unexpected_format',httpStatus:r.status,bytes:size,rootTag:xml?tag:null,schemaSample:xml&&key==='forecast'?raw.slice(0,6500):null,lastModified:r.headers.get('last-modified'),contentType:r.headers.get('content-type'),note:'Schema and data freshness not yet verified'};
  }catch{return {key,url,checkedAt,status:'unavailable',note:'Network, redirect, size or timeout error'};}
 }
 export default async function handler(req,res){
@@ -24,5 +24,7 @@ export default async function handler(req,res){
  if(hit&&Date.now()-hit.time<600000)result=hit.result;
  else {if(!pending.has(key))pending.set(key,probe(key).then(result=>{cache.set(key,{result,time:Date.now()});return result;}).finally(()=>pending.delete(key)));result=await pending.get(key);}
  res.setHeader('Cache-Control','public, max-age=0, s-maxage=600');
- return res.status(200).json({...result,source:'Israel Meteorological Service',mode:'diagnostic',verified:false});
+ const {schemaSample,...metadata}=result;
+ if(req.query.view==='schema')return res.status(200).json({...metadata,schemaSample:schemaSample??null,source:'Israel Meteorological Service',mode:'schema-discovery',verified:false});
+ return res.status(200).json({...metadata,source:'Israel Meteorological Service',mode:'diagnostic',verified:false});
 }
