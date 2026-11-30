@@ -1,6 +1,6 @@
 // Diagnostic only. Candidate URLs must be validated before use as weather data.
 const root='https://ims.gov.il/sites/default/files/ims_data/xml_files/';
-const feeds={forecast:'isr_cities_1week_6hr_forecast.xml',observations:'observ.xml',national:'isr_country.xml',hourly:'isr_cities_1hr.xml'};
+const feeds={forecast:'isr_cities_1week_6hr_forecast.xml',observations:'observ.xml',recent:'imslasthour.xml',national:'isr_country.xml',hourly:'isr_cities_1hr.xml'};
 const cache=new Map(),pending=new Map();
 
 const field=(xml,name)=>xml.match(new RegExp('<'+name+'\\s*>([^<]*)</'+name+'>'))?.[1]?.trim()??null;
@@ -38,7 +38,7 @@ async function probe(key){
   const tag=match?.[1];
   const xml=!!tag&&!/^(html|head|body)$/i.test(tag)&&!/^<!doctype/i.test(raw)&&new RegExp('</'+tag.replace(/[.*+?^$${}()|[\]\\]/g,'\\$&')+'>\\s*$','i').test(raw);
   let parsed=null; if(xml&&key==='forecast'&&tag==='LocationForecasts'){try{parsed=parseForecast(raw)}catch{}}
-  return {parsed,key,url,checkedAt,status:xml?'candidate_xml':'unexpected_format',httpStatus:r.status,bytes:size,rootTag:xml?tag:null,schemaSample:xml&&key==='forecast'?raw.slice(0,6500):null,lastModified:r.headers.get('last-modified'),contentType:r.headers.get('content-type'),note:'Schema and data freshness not yet verified'};
+  return {parsed,key,url,checkedAt,status:xml?'candidate_xml':'unexpected_format',httpStatus:r.status,bytes:size,rootTag:xml?tag:null,schemaSample:xml?raw.slice(0,12000):null,lastModified:r.headers.get('last-modified'),contentType:r.headers.get('content-type'),note:'Schema and data freshness not yet verified'};
  }catch{return {key,url,checkedAt,status:'unavailable',note:'Network, redirect, size or timeout error'};}
 }
 export default async function handler(req,res){
